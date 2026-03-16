@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 from telegram import Update, InputMediaPhoto
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
-from telegram.error import RetryAfter
+from telegram.error import RetryAfter, TimedOut
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -172,7 +172,7 @@ def smart_chunk(lst: list, max_size: int = 10) -> list[list]:
 
 
 async def retry_on_flood(coro_func, *args, max_retries: int = 3, **kwargs):
-    """Call coro_func(*args, **kwargs), retrying on Telegram flood-control errors."""
+    """Call coro_func(*args, **kwargs), retrying on Telegram flood-control or timeout errors."""
     for attempt in range(max_retries + 1):
         try:
             return await coro_func(*args, **kwargs)
@@ -181,6 +181,12 @@ async def retry_on_flood(coro_func, *args, max_retries: int = 3, **kwargs):
                 raise
             wait = exc.retry_after
             logger.warning("Flood control: waiting %s seconds (attempt %d)", wait, attempt + 1)
+            await asyncio.sleep(wait)
+        except TimedOut:
+            if attempt >= max_retries:
+                raise
+            wait = 2 ** attempt
+            logger.warning("Request timed out, retrying in %s seconds (attempt %d)", wait, attempt + 1)
             await asyncio.sleep(wait)
 
 
